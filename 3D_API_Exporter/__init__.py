@@ -208,16 +208,16 @@ class WM_OT_UploadBulk(bpy.types.Operator):
         exporter = VMCKExporter(self, context)
 
         try:
-            # 1. Export model
+            # Export model
             glb_path, glb_name = exporter.export_glb_model()
             
-            # 2. Export textures
+            #  Export textures
             tex_paths = exporter.process_textures()
             
-            # 3. API Structure
+            # API Structure
             struct_id = exporter.create_structure_record()
 
-            # 4. API upload data
+            # API upload data
             if struct_id:
                 exporter.upload_bulk_data(struct_id, glb_path, glb_name, tex_paths)
                 self.report({'INFO'}, f"{struct_id}")
