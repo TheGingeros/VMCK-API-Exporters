@@ -111,11 +111,21 @@ class VMCKExporter:
     def create_structure_record(self):
         """Creates record of structure for API"""
         url = f"{BASE_URL}/structures"
+        loc_data = {
+            "lat": self.props.geo_lat,
+            "lan": self.props.geo_lat, 
+            "lon": self.props.geo_lon, 
+            "alt": self.props.geo_alt
+        }
         payload = {
-            "public": False, "city": self.props.struct_city,
-            "name": self.props.struct_name, "description": self.props.struct_desc,
-            "location": {"lat": self.props.geo_lat, "lon": self.props.geo_lon, "alt": 0},
-            "properties": []
+            "public": False, 
+            "city": self.props.struct_city,
+            "name": self.props.struct_name, 
+            "description": self.props.struct_desc,
+            
+            "location": json.dumps(loc_data), 
+            
+            "properties": json.dumps([]) 
         }
         
         self.report('INFO', "Sending metadata...")
@@ -167,7 +177,7 @@ class VMCKExporter:
 
 class WM_OT_UploadBulk(bpy.types.Operator):
     bl_idname = "wm.upload_bulk"
-    bl_label = "Upload Project"
+    bl_label = "Upload Structure"
     bl_description = "exportes and posts everthing to the server"
 
     def execute(self, context):
@@ -193,10 +203,12 @@ class WM_OT_UploadBulk(bpy.types.Operator):
             
             # 3. API Structure
             struct_id = exporter.create_structure_record()
-            
+
+
             # 4. API upload data
             if struct_id:
                 exporter.upload_bulk_data(struct_id, glb_path, glb_name, tex_paths)
+                self.report({'INFO'}, f"{struct_id}")
 
         except Exception as e:
             self.report({'ERROR'}, str(e))
@@ -211,8 +223,9 @@ class VMCKProperties(bpy.types.PropertyGroup):
     struct_name: bpy.props.StringProperty(name="Name", default="", description="required") # type: ignore
     struct_desc: bpy.props.StringProperty(name="Description", default="") # type: ignore
     struct_city: bpy.props.StringProperty(name="City", default="") # type: ignore
-    geo_lat: bpy.props.FloatProperty(name="Lat", default=0.0) # type: ignore
-    geo_lon: bpy.props.FloatProperty(name="Lon", default=0.0) # type: ignore
+    geo_lat: bpy.props.FloatProperty(name="Lat", default=50.209, min=-90.0, max=90.0) # type: ignore
+    geo_lon: bpy.props.FloatProperty(name="Lon", default=15.832, min=-180.0, max=180.0) # type: ignore
+    geo_alt: bpy.props.FloatProperty(name="Alt", default=235.0, description="Altitude (m.n.m)") # type: ignore
 
 class VIEW3D_PT_VmckPanel(bpy.types.Panel):
     bl_label = "VMCK Export"
@@ -225,11 +238,26 @@ class VIEW3D_PT_VmckPanel(bpy.types.Panel):
         layout = self.layout
         props = context.scene.vmck_props
         
-        col = layout.column(align=True)
-        col.prop(props, "struct_name")
-        col.prop(props, "struct_city")
-        col.prop(props, "struct_desc")
+        box_main = layout.box()
+        box_main.label(text="Structure info:", icon='INFO')
+        box_main.prop(props, "struct_name")
+        box_main.prop(props, "struct_desc")
+        box_main.prop(props, "struct_city")
         
+        layout.separator()
+
+        box_geo = layout.box()
+        box_geo.label(text="Location (GPS):", icon='WORLD')
+
+        col = box_geo.column(align=True)
+        row1 = col.row(align=True)
+        row1.prop(props, "geo_lat")
+        row1.prop(props, "geo_lon")
+        
+        row2 = col.row(align=True)
+        row2.prop(props, "geo_alt")
+
+
         layout.separator()
         layout.operator("wm.upload_bulk", icon='EXPORT')
 
