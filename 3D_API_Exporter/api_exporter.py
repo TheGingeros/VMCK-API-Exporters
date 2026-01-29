@@ -7,3 +7,6 @@ bl_info = {
     "description": "Creates a structure in the API and uploads selected 3D Objects to it",
     "category": "Import-Export",
 }
+
+import bpy
+
