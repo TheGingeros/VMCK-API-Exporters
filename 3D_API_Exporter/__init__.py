@@ -141,16 +141,17 @@ class VMCKExporter:
     def upload_bulk_data(self, struct_id, glb_path, glb_name, texture_paths):
         """Bulk upload of model and its textures"""
         url = f"{BASE_URL}/structures/{struct_id}/3Dobjects"
-        data = {'name': self.props.struct_name, 'properties': '{}'}
         
         # Using ExistStack for opening multiple files and closing them, AI was used here for the advice
         with ExitStack() as stack:
-            files_payload = []
-            
+            multipart_payload = []
+            multipart_payload.append(('name', (None, self.props.struct_name)))
+            multipart_payload.append(('properties', (None, '[]')))
             # 1. Add model
             try:
                 f_glb = stack.enter_context(open(glb_path, 'rb'))
-                files_payload.append(('model', (glb_name, f_glb, 'model/gltf-binary')))
+                multipart_payload.append(('model', (glb_name, f_glb, 'model/gltf-binary')))
+                print(f"Adding model: {glb_name} ({os.path.getsize(glb_path)} bytes)")
             except Exception as e:
                 print(f"ERROR while reading GLB: {e}")
                 raise e
@@ -159,14 +160,13 @@ class VMCKExporter:
             for t_path in texture_paths:
                 f_tex = stack.enter_context(open(t_path, 'rb'))
                 t_name = os.path.basename(t_path)
-                files_payload.append(('textures', (t_name, f_tex, 'image/png')))
-            
+                multipart_payload.append(('textures', (t_name, f_tex, 'image/png')))
+                print(f"Adding textures: {t_name}")
             # 3. POST
-            self.report('INFO', f"Uploading {len(files_payload)} files...")
-            resp = requests.post(url, headers=self.headers, data=data, files=files_payload)
+            self.report('INFO', f"Uploading via Multipart...")
             
             try:
-                resp = requests.post(url, headers=self.headers, data=data, files=files_payload)
+                resp = requests.post(url, headers=self.headers, files=multipart_payload)
                 
                 print(f"Status Code: {resp.status_code}")
                 print(f"Response Body: {resp.text}")
