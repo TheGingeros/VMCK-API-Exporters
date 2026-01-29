@@ -148,8 +148,12 @@ class VMCKExporter:
             files_payload = []
             
             # 1. Add model
-            f_glb = stack.enter_context(open(glb_path, 'rb'))
-            files_payload.append(('model', (glb_name, f_glb, 'model/gltf-binary')))
+            try:
+                f_glb = stack.enter_context(open(glb_path, 'rb'))
+                files_payload.append(('model', (glb_name, f_glb, 'model/gltf-binary')))
+            except Exception as e:
+                print(f"ERROR while reading GLB: {e}")
+                raise e
             
             # 2. Add textures
             for t_path in texture_paths:
@@ -161,11 +165,20 @@ class VMCKExporter:
             self.report('INFO', f"Uploading {len(files_payload)} files...")
             resp = requests.post(url, headers=self.headers, data=data, files=files_payload)
             
-            if resp.status_code in [200, 201]:
-                self.report('INFO', "Successfully completed!")
-                print(resp.text)
-            else:
-                raise Exception(f"API Error (Upload): {resp.text}")
+            try:
+                resp = requests.post(url, headers=self.headers, data=data, files=files_payload)
+                
+                print(f"Status Code: {resp.status_code}")
+                print(f"Response Body: {resp.text}")
+                
+                if resp.status_code in [200, 201]:
+                    self.report('INFO', "Successfully completed!")
+                else:
+                    raise Exception(f"Upload failed ({resp.status_code}): {resp.text}")
+                    
+            except Exception as e:
+                print(f"CRITICAL ERROR during request: {e}")
+                raise
 
     def cleanup(self):
         """Deletes temp files"""
@@ -185,7 +198,7 @@ class WM_OT_UploadBulk(bpy.types.Operator):
 
         # Check if something is selected
         if not context.selected_objects:
-            self.report({'ERROR'}, "Nic není vybráno!")
+            self.report({'ERROR'}, "Nothing selected!")
             return {'CANCELLED'}
         if not props.struct_name.strip():
             self.report({'ERROR'}, "Name missing!")
@@ -203,7 +216,6 @@ class WM_OT_UploadBulk(bpy.types.Operator):
             
             # 3. API Structure
             struct_id = exporter.create_structure_record()
-
 
             # 4. API upload data
             if struct_id:
@@ -240,9 +252,9 @@ class VIEW3D_PT_VmckPanel(bpy.types.Panel):
         
         box_main = layout.box()
         box_main.label(text="Structure info:", icon='INFO')
+        box_main.prop(props, "struct_city")
         box_main.prop(props, "struct_name")
         box_main.prop(props, "struct_desc")
-        box_main.prop(props, "struct_city")
         
         layout.separator()
 
