@@ -240,7 +240,6 @@ class WM_OT_UploadBulk(bpy.types.Operator):
 
             # upload model
             if struct_id:
-                # Export
                 glb_path, glb_name = exporter.export_glb_model()
                 tex_paths = exporter.process_textures()
                 exporter.upload_bulk_data(struct_id, glb_path, glb_name, tex_paths)
