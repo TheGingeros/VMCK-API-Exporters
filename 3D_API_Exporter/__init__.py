@@ -21,7 +21,6 @@ AUTH_TOKEN = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJ1c2VySWQiOiIxMDYwZmY1NC00Z
 
 class VMCKExporter:
     """Class for handling all the export logic"""
-    
     def __init__(self, operator, context):
         self.op = operator
         self.context = context
@@ -275,6 +274,7 @@ class VMCKProperties(bpy.types.PropertyGroup):
     geo_alt: bpy.props.FloatProperty(name="Alt", default=235.0, description="Altitude (m.n.m)") # type: ignore
     structure_id: bpy.props.StringProperty(name="Structure ID", description="If filled, uploads to existing structure",default="") # type: ignore
     mode: bpy.props.EnumProperty(name="Mode",items=[('NEW', "Create New Structure", "Creates a new building record"),('APPEND', "Add/Update to Existing", "Uploads model to existing Structure ID"),],default='NEW') # type: ignore
+
 class VIEW3D_PT_VmckPanel(bpy.types.Panel):
     bl_label = "VMCK Export"
     bl_idname = "VIEW3D_PT_vmck_panel"
@@ -315,7 +315,6 @@ class VIEW3D_PT_VmckPanel(bpy.types.Panel):
             
             if not props.structure_id:
                 box.label(text="Paste ID here or upload as New first", icon='ERROR')
-
 
         layout.separator()
         btn_text = "Create & Upload" if props.mode == 'NEW' else "Upload Model"
