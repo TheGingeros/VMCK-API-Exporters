@@ -158,7 +158,7 @@ class VMCKExporter:
             try:
                 if os.path.exists(glb_path):
                     f_glb = stack.enter_context(open(glb_path, 'rb'))
-                    files_payload.append(('model', (glb_name, f_glb, 'application/octet-stream')))
+                    files_payload.append(('model', (glb_name, f_glb, 'model/gltf-binary')))
                 else:
                     raise Exception("GLB file not found")
             except Exception as e:
