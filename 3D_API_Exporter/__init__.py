@@ -54,7 +54,8 @@ class VMCKExporter:
 
     def process_textures(self):
         """Prepares all the necessary textures for export and saves them"""
-        texture_paths = []
+        # List of tuples (path, type)
+        texture_data = []
         
         # Gathering materials
         materials = set()
@@ -73,8 +74,6 @@ class VMCKExporter:
 
         for mat in materials:
             if not mat.use_nodes: continue
-            
-            # Find Principled BSDF
             nodes = mat.node_tree.nodes
             principled = next((n for n in nodes if n.type == 'BSDF_PRINCIPLED'), None)
             if not principled: continue
@@ -84,13 +83,12 @@ class VMCKExporter:
                 if socket and socket.is_linked:
                     node = socket.links[0].from_node
                     if node.type == 'TEX_IMAGE' and node.image:
-                        # Saving
                         path = self._save_image(node.image, api_type)
                         if path:
-                            texture_paths.append(path)
+                            texture_data.append((path, api_type))
                             self.temp_files.append(path)
         
-        return texture_paths
+        return texture_data
 
     def _save_image(self, image, prefix):
         """Method for saving one image"""
@@ -140,8 +138,8 @@ class VMCKExporter:
         # fake_id = "DEBUG-ID-123"
         # return fake_id
 
-    def upload_bulk_data(self, struct_id, glb_path, glb_name, texture_paths):
-        """Bulk upload of model and its textures"""
+    def upload_model_only(self, struct_id, glb_path, glb_name):
+        """Uploads ONLY the GLB model and returns the new Object ID"""
         url = f"{BASE_URL}/structures/{struct_id}/3Dobjects"
         
         form_data = {
@@ -151,53 +149,66 @@ class VMCKExporter:
 
         self.report('INFO', f"Uploading to {struct_id}")
 
-        # Using ExistStack for opening multiple files and closing them, AI was used here for the advice
-        with ExitStack() as stack:
-            files_payload = []
-            # 3D MODEl
-            try:
-                if os.path.exists(glb_path):
-                    f_glb = stack.enter_context(open(glb_path, 'rb'))
-                    files_payload.append(('model', (glb_name, f_glb, 'model/gltf-binary')))
-                else:
-                    raise Exception("GLB file not found")
-            except Exception as e:
-                print(f"File Error: {e}")
-                raise e
+        with open(glb_path, 'rb') as f_glb:
+            files_payload = {'model': (glb_name, f_glb, 'model/gltf-binary')}
             
-            # textures
-            for t_path in texture_paths:
-                if os.path.exists(t_path):
-                    f_tex = stack.enter_context(open(t_path, 'rb'))
-                    t_name = os.path.basename(t_path)
-                    files_payload.append(('textures', (t_name, f_tex, 'image/png')))
+            req_headers = self.headers.copy()
+            if 'Content-Type' in req_headers: del req_headers['Content-Type']
+            
+            resp = requests.post(url, headers=req_headers, data=form_data, files=files_payload, timeout=60)
+            
+            if resp.status_code in [200, 201]:
+                data = resp.json()
+                obj_id = data.get('id')
+                self.report('INFO', f"Model Uploaded! Object ID: {obj_id}")
+                return obj_id
+            else:
+                raise Exception(f"Model Upload Error ({resp.status_code}): {resp.text}")
+            
+    def upload_textures_sequentially(self, object_id, texture_data_list):
+        """
+        Uploads textures one by one.
+        texture_data_list: list of tuples (filepath, texture_type)
+        """
+        if not texture_data_list:
+            return
 
-            # post
-            try:
+        url = f"{BASE_URL}/3Dobjects/{object_id}/textures"
+        self.report('INFO', f"Uploading {len(texture_data_list)} textures...")
+
+        count = 0
+        for t_path, t_type in texture_data_list:
+            t_name = os.path.basename(t_path)
+            
+            if not os.path.exists(t_path): continue
+
+            with open(t_path, 'rb') as f_tex:
+                files_payload = {
+                    'texture': (t_name, f_tex, 'image/png'),
+                    'textureType': (None, t_type)
+                }
                 req_headers = self.headers.copy()
-                if 'Content-Type' in req_headers:
-                    del req_headers['Content-Type']
-                
-                resp = requests.post(
-                    url, 
-                    headers=req_headers, 
-                    data=form_data, 
-                    files=files_payload,
-                    timeout=100
-                )
-                
-                print(f"Server Status: {resp.status_code}")
-                print(f"Server Response: {resp.text}")
-                
-                if resp.status_code in [200, 201]:
-                    self.report('INFO', "Upload success!")
-                else:
-                    raise Exception(f"Server Error ({resp.status_code}): {resp.text}")
-                    
-            except Exception as e:
-                print(f"Connection Error: {e}")
-                raise
+                if 'Content-Type' in req_headers: del req_headers['Content-Type']
 
+                try:
+                    resp = requests.post(
+                        url, 
+                        headers=req_headers, 
+                        files=files_payload, 
+                        timeout=30
+                    )
+                    
+                    if resp.status_code in [200, 201]:
+                        count += 1
+                        print(f"Texture {t_name} ({t_type}) uploaded.")
+                    else:
+                        print(f"Failed {t_name}: {resp.status_code} - {resp.text}")
+                        
+                except Exception as e:
+                    print(f"Error uploading {t_name}: {e}")
+        
+        self.report('INFO', f"Uploaded {count}/{len(texture_data_list)} textures.")
+    
     def cleanup(self):
         """Deletes temp files"""
         for path in self.temp_files:
@@ -218,34 +229,37 @@ class WM_OT_UploadBulk(bpy.types.Operator):
         try:
             struct_id = None
             if props.mode == 'NEW':
-                # Validate
                 if not props.struct_name.strip():
                     self.report({'ERROR'}, "Name is required!")
                     return {'CANCELLED'}
-                    
-                # Create structure
+
                 struct_id = exporter.create_structure_record()
-                
-                # Save ID
                 if struct_id:
                     props.structure_id = struct_id
                     props.mode = 'APPEND'
                     self.report({'INFO'}, f"Linked to Structure: {struct_id}")
-            # Mode == APPEND
             else: 
                 if not props.structure_id.strip():
                     self.report({'ERROR'}, "Missing Structure ID!")
                     return {'CANCELLED'}
                 struct_id = props.structure_id
 
-            # upload model
             if struct_id:
+                # Export files
                 glb_path, glb_name = exporter.export_glb_model()
-                tex_paths = exporter.process_textures()
-                exporter.upload_bulk_data(struct_id, glb_path, glb_name, tex_paths)
+                tex_data = exporter.process_textures()
+                
+                # Upload model
+                object_id = exporter.upload_model_only(struct_id, glb_path, glb_name)
+                
+                # Upload textures
+                if object_id and tex_data:
+                    exporter.upload_textures_sequentially(object_id, tex_data)
 
         except Exception as e:
             self.report({'ERROR'}, str(e))
+            import traceback
+            traceback.print_exc()
             return {'CANCELLED'}
         finally:
             exporter.cleanup()
