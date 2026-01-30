@@ -213,37 +213,41 @@ class WM_OT_UploadBulk(bpy.types.Operator):
 
     def execute(self, context):
         props = context.scene.vmck_props
-
-        # Check if something is selected
-        if not context.selected_objects:
-            self.report({'ERROR'}, "Nothing selected!")
-            return {'CANCELLED'}
-        if not props.struct_name.strip():
-            self.report({'ERROR'}, "Name missing!")
-            return {'CANCELLED'}
-
-        # Lets init our exporter
         exporter = VMCKExporter(self, context)
-
+        
         try:
-            # Export model
-            glb_path, glb_name = exporter.export_glb_model()
-            
-            #  Export textures
-            tex_paths = exporter.process_textures()
-            
-            # API Structure
-            struct_id = exporter.create_structure_record()
+            struct_id = None
+            if props.mode == 'NEW':
+                # Validate
+                if not props.struct_name.strip():
+                    self.report({'ERROR'}, "Name is required!")
+                    return {'CANCELLED'}
+                    
+                # Create structure
+                struct_id = exporter.create_structure_record()
+                
+                # Save ID
+                if struct_id:
+                    props.structure_id = struct_id
+                    props.mode = 'APPEND'
+                    self.report({'INFO'}, f"Linked to Structure: {struct_id}")
+            # Mode == APPEND
+            else: 
+                if not props.structure_id.strip():
+                    self.report({'ERROR'}, "Missing Structure ID!")
+                    return {'CANCELLED'}
+                struct_id = props.structure_id
 
-            # API upload data
+            # upload model
             if struct_id:
+                # Export
+                glb_path, glb_name = exporter.export_glb_model()
+                tex_paths = exporter.process_textures()
                 exporter.upload_bulk_data(struct_id, glb_path, glb_name, tex_paths)
-                self.report({'INFO'}, f"{struct_id}")
 
         except Exception as e:
             self.report({'ERROR'}, str(e))
             return {'CANCELLED'}
-        
         finally:
             exporter.cleanup()
 
@@ -256,7 +260,8 @@ class VMCKProperties(bpy.types.PropertyGroup):
     geo_lat: bpy.props.FloatProperty(name="Lat", default=50.209, min=-90.0, max=90.0) # type: ignore
     geo_lon: bpy.props.FloatProperty(name="Lon", default=15.832, min=-180.0, max=180.0) # type: ignore
     geo_alt: bpy.props.FloatProperty(name="Alt", default=235.0, description="Altitude (m.n.m)") # type: ignore
-
+    structure_id: bpy.props.StringProperty(name="Structure ID", description="If filled, uploads to existing structure",default="") # type: ignore
+    mode: bpy.props.EnumProperty(name="Mode",items=[('NEW', "Create New Structure", "Creates a new building record"),('APPEND', "Add/Update to Existing", "Uploads model to existing Structure ID"),],default='NEW') # type: ignore
 class VIEW3D_PT_VmckPanel(bpy.types.Panel):
     bl_label = "VMCK Export"
     bl_idname = "VIEW3D_PT_vmck_panel"
@@ -268,28 +273,40 @@ class VIEW3D_PT_VmckPanel(bpy.types.Panel):
         layout = self.layout
         props = context.scene.vmck_props
         
-        box_main = layout.box()
-        box_main.label(text="Structure info:", icon='INFO')
-        box_main.prop(props, "struct_city")
-        box_main.prop(props, "struct_name")
-        box_main.prop(props, "struct_desc")
-        
+        layout.prop(props, "mode", expand=True)
         layout.separator()
 
-        box_geo = layout.box()
-        box_geo.label(text="Location (GPS):", icon='WORLD')
-
-        col = box_geo.column(align=True)
-        row1 = col.row(align=True)
-        row1.prop(props, "geo_lat")
-        row1.prop(props, "geo_lon")
+        if props.mode == 'NEW':
+            box_main = layout.box()
+            box_main.label(text="Structure info:", icon='INFO')
+            box_main.prop(props, "struct_city")
+            box_main.prop(props, "struct_name")
+            box_main.prop(props, "struct_desc")
         
-        row2 = col.row(align=True)
-        row2.prop(props, "geo_alt")
+            layout.separator()
+
+            box_geo = layout.box()
+            box_geo.label(text="Location (GPS):", icon='WORLD')
+
+            col = box_geo.column(align=True)
+            row1 = col.row(align=True)
+            row1.prop(props, "geo_lat")
+            row1.prop(props, "geo_lon")
+            
+            row2 = col.row(align=True)
+            row2.prop(props, "geo_alt")
+        else:
+            box = layout.box()
+            box.label(text="Existing Structure:", icon='LINKED')
+            box.prop(props, "structure_id")
+            
+            if not props.structure_id:
+                box.label(text="Paste ID here or upload as New first", icon='ERROR')
 
 
         layout.separator()
-        layout.operator("wm.upload_bulk", icon='EXPORT')
+        btn_text = "Create & Upload" if props.mode == 'NEW' else "Upload Model"
+        layout.operator("wm.upload_bulk", text=btn_text, icon='EXPORT')
 
 classes = (VMCKProperties, WM_OT_UploadBulk, VIEW3D_PT_VmckPanel)
 
