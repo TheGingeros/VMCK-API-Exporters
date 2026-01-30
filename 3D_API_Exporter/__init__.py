@@ -16,8 +16,8 @@ from contextlib import ExitStack
 
 # API
 BASE_URL = "http://vmck.sic.cz:3000"
+# BASE_URL = "https://webhook.site/96a5c4c6-ccf3-44b7-acec-09325a4bae1f"
 AUTH_TOKEN = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJ1c2VySWQiOiIxMDYwZmY1NC00ZWI1LTQ1MGYtYjQwZi0wZmJkYThkYzJlMTYiLCJpYXQiOjE2Mzg5NTY3ODN9.9yL8H5ELPVLzP8J7hNVsk_JzIvbdDYxsua3DaQ54L3E"
-
 
 class VMCKExporter:
     """Class for handling all the export logic"""
@@ -142,42 +142,58 @@ class VMCKExporter:
         """Bulk upload of model and its textures"""
         url = f"{BASE_URL}/structures/{struct_id}/3Dobjects"
         
+        form_data = {
+            'name': self.props.struct_name,
+            'properties': '[]' 
+        }
+
+        self.report('INFO', f"Uploading to {struct_id}")
+
         # Using ExistStack for opening multiple files and closing them, AI was used here for the advice
         with ExitStack() as stack:
-            multipart_payload = []
-            multipart_payload.append(('name', (None, self.props.struct_name)))
-            multipart_payload.append(('properties', (None, '[]')))
-            # 1. Add model
+            files_payload = []
+            # 3D MODEl
             try:
-                f_glb = stack.enter_context(open(glb_path, 'rb'))
-                multipart_payload.append(('model', (glb_name, f_glb, 'model/gltf-binary')))
-                print(f"Adding model: {glb_name} ({os.path.getsize(glb_path)} bytes)")
+                if os.path.exists(glb_path):
+                    f_glb = stack.enter_context(open(glb_path, 'rb'))
+                    files_payload.append(('model', (glb_name, f_glb, 'application/octet-stream')))
+                else:
+                    raise Exception("GLB file not found")
             except Exception as e:
-                print(f"ERROR while reading GLB: {e}")
+                print(f"File Error: {e}")
                 raise e
             
-            # 2. Add textures
+            # textures
             for t_path in texture_paths:
-                f_tex = stack.enter_context(open(t_path, 'rb'))
-                t_name = os.path.basename(t_path)
-                multipart_payload.append(('textures', (t_name, f_tex, 'image/png')))
-                print(f"Adding textures: {t_name}")
-            # 3. POST
-            self.report('INFO', f"Uploading via Multipart...")
-            
+                if os.path.exists(t_path):
+                    f_tex = stack.enter_context(open(t_path, 'rb'))
+                    t_name = os.path.basename(t_path)
+                    files_payload.append(('textures', (t_name, f_tex, 'image/png')))
+
+            # post
             try:
-                resp = requests.post(url, headers=self.headers, files=multipart_payload)
+                req_headers = self.headers.copy()
+                if 'Content-Type' in req_headers:
+                    del req_headers['Content-Type']
                 
-                print(f"Status Code: {resp.status_code}")
-                print(f"Response Body: {resp.text}")
+                resp = requests.post(
+                    url, 
+                    headers=req_headers, 
+                    data=form_data, 
+                    files=files_payload,
+                    timeout=100
+                )
+                
+                print(f"Server Status: {resp.status_code}")
+                print(f"Server Response: {resp.text}")
                 
                 if resp.status_code in [200, 201]:
-                    self.report('INFO', "Successfully completed!")
+                    self.report('INFO', "Upload success!")
                 else:
-                    raise Exception(f"Upload failed ({resp.status_code}): {resp.text}")
+                    raise Exception(f"Server Error ({resp.status_code}): {resp.text}")
                     
             except Exception as e:
-                print(f"CRITICAL ERROR during request: {e}")
+                print(f"Connection Error: {e}")
                 raise
 
     def cleanup(self):
