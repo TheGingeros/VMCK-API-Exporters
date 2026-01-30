@@ -28,7 +28,7 @@ class VMCKExporter:
         self.props = context.scene.vmck_props
         # List of temp files for closing
         self.temp_files = []
-        self.headers = {'Authorization': f'Bearer {AUTH_TOKEN}', 'Accept': 'application/json'}
+        self.headers = {'Authorization': f'Bearer {AUTH_TOKEN}'}
 
     def report(self, type, message):
         """Helper function for logging in Blender"""
@@ -137,6 +137,8 @@ class VMCKExporter:
             return struct_id
         else:
             raise Exception(f"API Error (Structure): {resp.text}")
+        # fake_id = "DEBUG-ID-123"
+        # return fake_id
 
     def upload_bulk_data(self, struct_id, glb_path, glb_name, texture_paths):
         """Bulk upload of model and its textures"""
@@ -144,7 +146,7 @@ class VMCKExporter:
         
         form_data = {
             'name': self.props.struct_name,
-            'properties': '[]' 
+            'format': 'GLB'
         }
 
         self.report('INFO', f"Uploading to {struct_id}")
