@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Service
+ServiceTypes=Krita/PythonPlugin
+X-KDE-Library=vmck_exporter
+X-Python-2-Compatible=false
+X-Krita-Manual=Manual.html
+Name=VMCK Exporter
+Comment=Plugin for exporting textures to VMCK Api
