@@ -1,1 +1,1 @@
-# Blender addon and Krita plugin for exporting and importing objects to the VCMK API
+# Blender addon and Krita plugin for exporting and importing objects to the VMCK API
